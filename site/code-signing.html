@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Code signing policy · Mantel</title>
-  <meta name="description" content="How Mantel's Windows installer is code-signed: what gets signed, who approves each release, and where the source and builds come from.">
+  <meta name="description" content="Mantel's Windows installer isn't code-signed yet: what to do about the SmartScreen warning, and where the source and builds come from.">
   <link rel="canonical" href="https://playmantel.com/code-signing">
   <meta name="theme-color" content="#05060a">
   <link rel="icon" href="/assets/img/logo.svg" type="image/svg+xml">
@@ -17,7 +17,7 @@
   <meta property="og:site_name" content="Mantel">
   <meta property="og:url" content="https://playmantel.com/code-signing">
   <meta property="og:title" content="Mantel code signing policy">
-  <meta property="og:description" content="What gets signed, who approves each release, and where the builds come from.">
+  <meta property="og:description" content="The installer isn't code-signed yet. What to do about the SmartScreen warning, and where the builds come from.">
   <meta property="og:image" content="https://playmantel.com/assets/img/og-4.jpg">
   <meta name="twitter:card" content="summary_large_image">
 </head>
@@ -34,14 +34,16 @@
   <main class="doc">
     <div class="wrap">
       <h1 class="display">Code signing policy</h1>
-      <p class="updated">Last updated 31 October 2026</p>
+      <p class="updated">Last updated 28 November 2026</p>
 
-      <p class="tldr"><strong>Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a>.</strong></p>
+      <p class="tldr"><strong>Mantel's installer isn't code-signed yet. Signing is being set up.</strong></p>
 
-      <h2>What is signed</h2>
-      <p>The Mantel installer for Windows (<code>Mantel_x.y.z_x64-setup.exe</code>) and the program it installs, <code>mantel.exe</code>. Only files built from <a href="https://github.com/jarto666/mantel">Mantel's own source code</a> are signed. Components from other open source projects that ship inside the installer, such as its NSIS plugins, keep their own signatures or stay unsigned.</p>
-      <p>Every release is built by GitHub Actions from a version tag in that repository. Nothing built on a personal computer is signed.</p>
-      <p>Because the certificate belongs to SignPath Foundation, Windows shows <strong>SignPath Foundation</strong> as the publisher. Releases made before Mantel joined the program are not signed.</p>
+      <h2>The SmartScreen warning</h2>
+      <p>Neither the Mantel installer for Windows (<code>Mantel_x.y.z_x64-setup.exe</code>) nor the program it installs, <code>mantel.exe</code>, carries a code signature yet. So Windows may show "Windows protected your PC" (Microsoft Defender SmartScreen) when you run the installer. To go on, choose <strong>More info → Run anyway</strong>.</p>
+      <p>Download the installer only from <a href="https://github.com/jarto666/mantel/releases">Mantel's releases on GitHub</a>.</p>
+
+      <h2>Where releases come from</h2>
+      <p>Every release is built by GitHub Actions from a version tag in <a href="https://github.com/jarto666/mantel">Mantel's public repository</a>, so you can see exactly what goes into it.</p>
 
       <h2>What the installer changes</h2>
       <ul>
@@ -54,9 +56,8 @@
       <h2>Team</h2>
       <ul>
         <li><strong>Committers and reviewers:</strong> <a href="https://github.com/jarto666">jarto666</a></li>
-        <li><strong>Approvers:</strong> <a href="https://github.com/jarto666">jarto666</a></li>
       </ul>
-      <p>An approver checks and approves every signing request by hand. All team accounts on GitHub and SignPath use multi-factor authentication.</p>
+      <p>All team accounts on GitHub use multi-factor authentication.</p>
 
       <h2>Privacy</h2>
       <p>Mantel has no servers and sends no telemetry. It checks GitHub for new versions of itself, and it reads game details and artwork from Steam and GOG. It reads your Steam and Xbox accounts only after you sign in, and to SteamGridDB only if you add your own key. The <a href="/privacy">privacy statement</a> lists every service Mantel talks to, what it reads and where your data stays.</p>

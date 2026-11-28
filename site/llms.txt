@@ -2,7 +2,7 @@
 
 > Mantel is a free, open-source (GPL-3.0-or-later), controller-first game launcher for Windows handhelds such as the ASUS ROG Xbox Ally X. It is a console-style home screen that puts every installed game (Steam, Xbox / Game Pass / Microsoft Store, Epic Games, GOG, Ubisoft Connect and any other .exe) on one fullscreen shelf you drive with a gamepad. Games still launch through their own stores, so nothing gets reinstalled or reconfigured.
 
-Mantel is built on and for the ROG Xbox Ally X and should work on any 64-bit Windows handheld (ROG Ally, Lenovo Legion Go, MSI Claw and others) or a TV PC. It ships as a Windows installer (`Mantel_x.y.z_x64-setup.exe`) on GitHub Releases and updates itself from its Settings. The installer is not code-signed yet, so Windows SmartScreen may warn on first run (More info → Run anyway); signing is coming through SignPath Foundation.
+Mantel is built on and for the ROG Xbox Ally X and should work on any 64-bit Windows handheld (ROG Ally, Lenovo Legion Go, MSI Claw and others) or a TV PC. It ships as a Windows installer (`Mantel_x.y.z_x64-setup.exe`) on GitHub Releases and updates itself from its Settings. The installer is not code-signed yet, so Windows SmartScreen may warn on first run (More info → Run anyway); signing is being set up.
 
 Key facts:
 
@@ -30,7 +30,7 @@ Key facts:
 - [Download the latest release](https://github.com/jarto666/mantel/releases/latest): Windows x64 installer
 - [Source code](https://github.com/jarto666/mantel): GitHub repository and README
 - [Privacy statement](https://playmantel.com/privacy): what the app reads and where data is stored
-- [Code signing policy](https://playmantel.com/code-signing): how releases are built, signed and approved
+- [Code signing policy](https://playmantel.com/code-signing): the current signing status and how releases are built
 
 ## Optional
 
