@@ -75,7 +75,7 @@
     const link = e.target.closest?.('a[href$="/releases/latest"]');
     if (!link || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    window.gtag?.("event", "download_click"); // only there once analytics are accepted
+    window.gtag?.("event", "download_click"); // absent where analytics is off
     releases = link.href;
     if (!box.open) box.showModal();
     box.scrollTop = 0; // on a very small screen, focusing Close would open it at the bottom
