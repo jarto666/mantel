@@ -12,7 +12,7 @@
 ## Install
 
 1. Download `Mantel_x.y.z_x64-setup.exe` from GitHub Releases and run it. It installs for your Windows account only, without administrator rights.
-2. The installer isn't code-signed yet, so Windows may show "Windows protected your PC" (Microsoft Defender SmartScreen). Choose More info → Run anyway. Signing will come through SignPath Foundation's free program for open source projects.
+2. The installer isn't code-signed yet, so Windows may show "Windows protected your PC" (Microsoft Defender SmartScreen). Choose More info → Run anyway. Signing is being set up.
 3. On first start, a short setup asks for your language, signs you in to Steam and Xbox if you like, and makes Mantel start with the handheld: as the home app of Xbox mode (see below), or with Windows. Settings → System → Run setup again brings it back.
 4. When a new version is out, Mantel offers it as it starts: one button installs it and Mantel restarts by itself. Settings → System has it too.
 
@@ -79,7 +79,7 @@ Signing in is optional: it only adds your whole collection, playtime from other 
 
 ### Windows says "Windows protected your PC". Is that expected?
 
-Yes, for now. That's Microsoft Defender SmartScreen, and it warns about installers that aren't code-signed. Mantel's installer isn't code-signed yet, so choose More info → Run anyway. Signing will come through SignPath Foundation's free program for open source projects; the code signing policy (https://playmantel.com/code-signing) explains how it works. Every release is built by GitHub Actions from the public source code, so you can see exactly what goes into it.
+Yes, for now. That's Microsoft Defender SmartScreen, and it warns about installers that aren't code-signed. Mantel's installer isn't code-signed yet, so choose More info → Run anyway. Signing is being set up; the code signing policy (https://playmantel.com/code-signing) has the current status. Every release is built by GitHub Actions from the public source code, so you can see exactly what goes into it.
 
 ### How is it different from Winhanced?
 

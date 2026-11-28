@@ -60,7 +60,7 @@ start with the handheld: as the home app of Xbox mode, or with Windows. Settings
 one button installs it, with the download on screen, and Mantel restarts by itself.
 
 The installer isn't code-signed yet, so Windows may show "Windows protected your PC":
-choose *More info → Run anyway*. Signing will come through SignPath Foundation; see the
+choose *More info → Run anyway*. Signing is being set up; see the
 [code signing policy](https://playmantel.com/code-signing).
 
 ### As the home app of Xbox mode
@@ -174,10 +174,9 @@ Bugs go to [Issues](https://github.com/jarto666/mantel/issues/new/choose), ideas
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org). Only installers that GitHub Actions builds from
-this repository are signed, and each signing request is approved by hand. Team roles, what the
-installer changes and the privacy notes are on [playmantel.com/code-signing](https://playmantel.com/code-signing).
+Mantel's installer isn't code-signed yet; signing is being set up. Releases are built by
+GitHub Actions from this repository. The current status, team, what the installer changes and
+the privacy notes are on [playmantel.com/code-signing](https://playmantel.com/code-signing).
 
 ## License
 
