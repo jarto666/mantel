@@ -345,6 +345,35 @@ kbd { display: inline-grid; place-items: center; min-width: 30px; height: 30px; 
 .install-notes li { padding: 9px 16px; border-radius: 99px; background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 0 0 1px var(--stroke); font-size: 14px; color: var(--ink-2); }
 .install-notes b { color: #fff; font-weight: 650; }
 
+/* ---------- Download window ------------------------------------------------- */
+
+.get { width: min(560px, calc(100vw - 32px)); margin: auto; border: 0; border-radius: 28px; background: #11131b; color: var(--ink); box-shadow: inset 0 0 0 1px var(--stroke), 0 40px 90px -20px rgba(0, 0, 0, 0.9); text-align: center; }
+.get[open] { animation: rise 0.4s var(--ease) both; }
+.get::backdrop { background: rgba(3, 4, 8, 0.74); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.get > div { padding: 24px clamp(20px, 6vw, 36px); }
+.get h2 { font-size: clamp(30px, 9vw, 42px); }
+.get .lead { min-height: 1.55em; margin-top: 10px; }
+.get h3 { margin-top: 14px; font-size: 18px; font-weight: 640; }
+.get ol { list-style: none; counter-reset: step; display: grid; gap: 6px; margin-top: 10px; text-align: left; }
+.get li { counter-increment: step; display: flex; align-items: center; gap: 14px; padding: 8px 18px; border-radius: 16px; background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--stroke); font-size: 16px; line-height: 1.4; color: var(--ink-2); }
+.get li::before { content: counter(step); flex: none; width: 0.5em; font-size: 32px; font-stretch: 62%; font-weight: 900; line-height: 1; color: var(--accent); }
+.get li b { color: #fff; font-weight: 650; }
+.get .fineprint { margin-top: 12px; }
+.get .actions { justify-content: center; margin-top: 18px; }
+/* Both buttons turn white under focus, so the ring says which one has it. */
+.get .btn:focus-visible, .pad .get .btn:focus { box-shadow: 0 0 0 3px #11131b, 0 0 0 6px #fff, 0 22px 54px -16px var(--glow); }
+
+/* ---------- Analytics question --------------------------------------------- */
+
+/* Bottom right: the main Download button is on the left. */
+.consent { position: fixed; z-index: 65; right: 16px; bottom: 16px; max-width: min(380px, calc(100vw - 32px)); padding: 16px 18px; border-radius: 22px; background: rgba(22, 24, 34, 0.96); box-shadow: 0 20px 48px -16px rgba(0, 0, 0, 0.85), inset 0 0 0 1px var(--stroke); font-size: 14px; line-height: 1.45; color: var(--ink-2); animation: rise 0.5s var(--ease) both; }
+.consent div { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.consent .btn { flex: 1; padding: 0 18px; }
+.consent a { padding: 4px 2px; border-radius: 8px; text-decoration: underline; text-underline-offset: 0.2em; }
+.pad .consent a:focus { box-shadow: 0 0 0 3px #fff; }
+.pad .consent { bottom: 84px; } /* clear of the hint bar */
+.consent .btn:focus-visible, .pad .consent .btn:focus { box-shadow: 0 0 0 3px #161822, 0 0 0 6px #fff; }
+
 /* ---------- Footer ---------------------------------------------------------- */
 
 .footer { padding: 40px 0 48px; box-shadow: inset 0 1px 0 var(--stroke); color: var(--ink-3); font-size: 14px; }
@@ -352,8 +381,8 @@ kbd { display: inline-grid; place-items: center; min-width: 30px; height: 30px; 
 .footer .brand { font-size: 18px; color: var(--ink); }
 .footer .brand img { width: 26px; height: 26px; }
 .footer-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 22px; }
-.footer-links a { color: var(--ink-2); border-radius: 8px; transition: color 0.2s; }
-.footer-links a:hover { color: #fff; }
+.footer-links :is(a, button) { color: var(--ink-2); border-radius: 8px; transition: color 0.2s; }
+.footer-links :is(a, button):hover { color: #fff; }
 .footer small { grid-column: 1 / -1; display: block; max-width: 60em; font-size: 13px; line-height: 1.6; }
 
 /* ---------- Hint bar, toasts and trophies ---------------------------------- */
@@ -451,6 +480,10 @@ kbd { display: inline-grid; place-items: center; min-width: 30px; height: 30px; 
   .footer .wrap { grid-template-columns: 1fr; }
   .footer-links { justify-content: flex-start; }
   .hintbar { display: none !important; }
+  /* Low on the screen, so it stays under the main Download button even on a small phone. */
+  .consent, .pad .consent { left: 8px; right: 8px; bottom: 8px; max-width: none; padding: 8px 12px; border-radius: 18px; font-size: 13px; line-height: 1.35; }
+  .consent div { margin-top: 6px; }
+  .consent .btn { height: 34px; }
   .toasts { right: 12px; left: 12px; align-items: stretch; }
 }
 

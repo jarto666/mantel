@@ -2,6 +2,7 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "ignoreCommand": "git diff --quiet HEAD^ HEAD -- .",
+  "rewrites": [{ "source": "/from/:source*", "destination": "/" }],
   "headers": [
     {
       "source": "/(.*)",

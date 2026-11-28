@@ -11,7 +11,7 @@
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="preload" href="/assets/fonts/google-sans-flex-wdth.woff2?v=2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/css/style.css?v=8">
+  <link rel="stylesheet" href="/assets/css/style.css?v=9">
   <script>(function (d) { var e = d.documentElement; var f = '900 100px "Google Sans Flex"'; if (!d.fonts || d.fonts.check(f)) return; e.classList.add("wf"); var done = function () { e.classList.remove("wf"); }; d.fonts.load(f).then(done, done); setTimeout(done, 2500); })(document);</script>
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Mantel">
@@ -34,9 +34,9 @@
   <main class="doc">
     <div class="wrap">
       <h1 class="display">Privacy statement</h1>
-      <p class="updated">Last updated 10 November 2026</p>
+      <p class="updated">Last updated 28 November 2026</p>
 
-      <p class="tldr"><strong>Mantel has no servers and sends no telemetry.</strong> The app talks only to the services you use, everything it keeps stays on your PC, and nobody behind Mantel ever receives your data.</p>
+      <p class="tldr"><strong>Mantel has no servers and sends no telemetry.</strong> The app talks only to the services you use, everything it keeps stays on your PC, and nobody behind Mantel ever receives it. This website counts its visits, as <a href="#this-website">described below</a>.</p>
 
       <p>This statement covers the Mantel app for Windows and this website, playmantel.com. Mantel is open source, so you can check everything below in <a href="https://github.com/jarto666/mantel">its code</a>.</p>
 
@@ -77,11 +77,15 @@
         <li><strong>Delete everything:</strong> uninstall Mantel and delete the <code>%APPDATA%\com.playmantel.launcher\</code> and <code>%LOCALAPPDATA%\com.playmantel.launcher\</code> folders.</li>
       </ul>
 
-      <h2>This website</h2>
-      <p>playmantel.com is a static page with no cookies and no trackers. It counts visits with Vercel Web Analytics, which sets no cookies and keeps no personal data such as your IP address: it counts page views with the page, the site you came from, your country, browser and kind of device. Its font is served from this site, not from a font service. The site is hosted on Vercel, and its domain's DNS runs on Cloudflare; like any web host, they process standard request data such as your IP address to deliver the page. When you press Download, the page asks GitHub for the newest installer and downloads it from there, where GitHub's privacy statement applies.</p>
+      <h2 id="this-website">This website</h2>
+      <p>playmantel.com is a static site. It counts visits with Vercel Web Analytics, which sets no cookies and keeps no personal data such as your IP address: it counts page views with the page, the site you came from, your country, browser and kind of device. Its font is served from this site, not from a font service. The site is hosted on Vercel, and its domain's DNS runs on Cloudflare; like any web host, they process standard request data such as your IP address to deliver the page. When you press Download, the page asks GitHub for the newest installer and downloads it from there, where GitHub's privacy statement applies.</p>
+      <p>A link in a post may end in <code>/from/</code> and a short name, such as <code>playmantel.com/from/reddit</code>. It opens the home page, and the visit is counted under that address, which shows which post brought people here. The name stands for the post, not for you.</p>
+      <h3>Google Analytics, only if you accept</h3>
+      <p>The site asks before using Google Analytics and loads nothing from Google unless you accept. If you do, Google's script (from <code>googletagmanager.com</code>) sets cookies named <code>_ga</code> and <code>_ga_…</code>, kept for up to two years, and sends Google (<code>google-analytics.com</code>) the pages you view, how you came to the site, how far you scroll, the links you follow, presses of Download, your browser and device, and your approximate location. Advertising features are turned off. Google handles this data under its <a href="https://policies.google.com/privacy">privacy policy</a>.</p>
+      <p>Your answer is kept in your browser. Change it any time with <em>Cookie settings</em> at the bottom of the page; declining deletes the Google Analytics cookies.</p>
 
       <h2>Children</h2>
-      <p>Mantel doesn't collect personal data from anyone, including children.</p>
+      <p>The Mantel app doesn't collect personal data from anyone, including children. The website uses Google Analytics only if the visitor accepts it.</p>
 
       <h2>Changes and contact</h2>
       <p>If any of this changes, this page will be updated along with the date at the top. Questions are welcome as an <a href="https://github.com/jarto666/mantel/issues">issue on GitHub</a>.</p>
@@ -101,6 +105,8 @@
       <small>Mantel is free software under the GPL-3.0-or-later. It is not affiliated with Valve, Microsoft, ASUS, Epic Games, GOG or Ubisoft.</small>
     </div>
   </footer>
+  <script src="/assets/js/analytics.js?v=1" defer></script>
+  <script src="/assets/js/download.js?v=1" defer></script>
   <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>
