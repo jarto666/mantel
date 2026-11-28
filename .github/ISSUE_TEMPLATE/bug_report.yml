@@ -29,8 +29,6 @@ body:
         - As the home app of the Xbox full screen experience
         - In a window on the desktop
         - Not sure
-    validations:
-      required: true
   - type: dropdown
     id: store
     attributes:
