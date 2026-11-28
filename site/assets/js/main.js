@@ -202,47 +202,20 @@
     if (opened.size >= 3) trophy("manual", "Read the manual", "silver");
   }));
 
-  // ---------- Download: the installer itself, not GitHub's release page ----------
-
-  // The release page lists the updater's files next to the installer, so ask GitHub for the
-  // installer's own link. If GitHub doesn't answer, the links still lead to the release page.
-  let installer = null;
-  function latestInstaller() {
-    installer ??= fetch("https://api.github.com/repos/jarto666/mantel/releases/latest")
-      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then((release) => {
-        const asset = release.assets.find((a) => a.name.endsWith("_x64-setup.exe"));
-        if (!asset) throw new Error("no installer");
-        return { url: asset.browser_download_url, version: release.tag_name.replace(/^v/, "") };
-      })
-      .catch(() => (installer = null));
-    return installer;
-  }
-
-  let downloading = false;
-  $$('a[href$="/releases/latest"]').forEach((a) => a.addEventListener("click", async (e) => {
-    if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    if (downloading) return;
-    downloading = true;
-    const found = await Promise.race([latestInstaller(), new Promise((r) => setTimeout(r, 3000, null))]);
-    downloading = false;
-    if (!found) return void (location.href = a.href);
-    location.href = found.url;
-    toast(`<span class="dot"></span><span>Downloading Mantel ${found.version}. If SmartScreen warns you, choose <b>More info → Run anyway</b>.</span>`);
-  }));
-
   // ---------- Keyboard ----------
 
+  // The download window (download.js): while it is open, the page behind stays put.
+  const modal = () => $("dialog[open]");
+
   document.addEventListener("keydown", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || modal()) return;
     if (e.key === "q" || e.key === "e") jump(e.key === "e" ? 1 : -1);
   });
 
   // ---------- Gamepad: spatial focus like the app, A selects, B backs out ----------
 
   const FOCUSABLE = 'a[href], button:not([data-step]), summary';
-  const focusables = () => $$(FOCUSABLE).filter((el) => el.offsetParent !== null && !el.closest(".hintbar, .skip") && !el.classList.contains("skip"));
+  const focusables = () => $$(FOCUSABLE, modal() || document).filter((el) => el.offsetParent !== null && !el.closest(".hintbar, .skip") && !el.classList.contains("skip"));
 
   function moveFocus(dir) {
     root.classList.add("pad");
@@ -300,8 +273,12 @@
       const active = document.activeElement;
       if (i === 0) {
         root.classList.add("pad");
-        if (active && active !== document.body) active.click();
+        // A touch can leave focus on the window itself, where a press would close it.
+        if (modal() && !focusables().includes(active)) moveFocus("down");
+        else if (active && active !== document.body) active.click();
         else if (window.scrollY < window.innerHeight * 0.5) $("#download").click();
+      } else if (modal()) {
+        if (i === 1) modal().close();
       } else if (i === 1) {
         const open = active?.closest?.("details[open]");
         if (open) open.open = false;
