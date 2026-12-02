@@ -63,8 +63,18 @@ export const locale = () => LOCALES[lang] ?? "en-US";
 /** The language Steam's store pages answer in. */
 export const steamLanguage = () => STEAM[lang] ?? "english";
 
-/** A backend error: the ones with a fixed text have translations, the rest stay as they are. */
-export const errorText = (e: unknown) => t(String(e));
+/**
+ * A backend error: the ones with a fixed text have translations, the rest stay as they are.
+ * "Fixed text: detail" translates the fixed part and keeps the detail (a status, a cause).
+ */
+export function errorText(e: unknown): string {
+  const text = String(e);
+  const whole = t(text);
+  if (whole !== text) return whole;
+  const cut = text.indexOf(": ");
+  if (cut < 0) return text;
+  return `${t(text.slice(0, cut))}${lang === "fr" ? " : " : ": "}${text.slice(cut + 2)}`;
+}
 
 /**
  * The interface string in the current language. `{name}` placeholders take `vars`:

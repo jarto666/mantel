@@ -981,11 +981,14 @@ fn accounts_status(state: State<'_, AppState>) -> AccountsStatus {
 #[tauri::command]
 async fn steam_sign_in(app: AppHandle, state: State<'_, AppState>) -> Result<AccountsStatus, String> {
     accounts::steam_sign_in(&app).await?;
-    let owned = accounts::steam_owned(&app).await?;
-    {
-        let mut cache = state.cache.lock().unwrap();
-        cache.owned_steam = owned;
-        state.save_cache(&cache);
+    // Signed in either way: a list that doesn't come now comes with the next rescan.
+    match accounts::steam_owned(&app).await {
+        Ok(owned) => {
+            let mut cache = state.cache.lock().unwrap();
+            cache.owned_steam = owned;
+            state.save_cache(&cache);
+        }
+        Err(e) => log::warn(&format!("steam owned games after sign-in: {e}")),
     }
     Ok(accounts_snapshot(&state))
 }

@@ -38,14 +38,52 @@ const LOGIN_WINDOW: &str = "steam-login";
 const RENEW_WINDOW: &str = "steam-renew";
 const BRIDGE_HOST: &str = "mantel.invalid";
 /// Runs on a signed-in store page: fetch the store's own Web API token, pass it to Mantel.
+/// A failed answer is passed on as `!<status>` so it isn't mistaken for a lost session.
 const GRAB_TOKEN: &str = "fetch('/pointssummary/ajaxgetasyncconfig',{credentials:'include'})\
-    .then(r=>r.text()).catch(()=>'')\
+    .then(r=>r.ok?r.text():'!'+r.status).catch(()=>'!0')\
     .then(t=>location.replace('https://mantel.invalid/steam#'+encodeURIComponent(t)))";
 
 enum Outcome {
     Token(String),
     SignedOut,
     Closed,
+    /// Steam answered with an HTTP error (0: no answer at all).
+    Failed(u16),
+}
+
+/// Runs first on every Steam page: a server error (Steam's maintenance, an outage) is reloaded
+/// once after a pause, then handed to Mantel as `!<status>` rather than left on screen.
+fn guarded(then: &str) -> String {
+    format!(
+        "(()=>{{const s=performance.getEntriesByType('navigation')[0]?.responseStatus||0;\
+        if(s>=500){{if(!sessionStorage.mantelRetry){{sessionStorage.mantelRetry=1;setTimeout(()=>location.reload(),3000)}}\
+        else location.replace('https://{BRIDGE_HOST}/steam#!'+s);return}}\
+        sessionStorage.removeItem('mantelRetry');{then}}})()"
+    )
+}
+
+/// What the bridge URL's fragment carries: the token, an HTTP failure, or a signed-out page.
+fn bridge_outcome(fragment: Option<&str>) -> Outcome {
+    let body = fragment.map(|f| percent_encoding::percent_decode_str(f).decode_utf8_lossy().to_string()).unwrap_or_default();
+    if let Some(status) = body.strip_prefix('!') {
+        return Outcome::Failed(status.parse().unwrap_or(0));
+    }
+    let json = serde_json::from_str::<Value>(&body).ok();
+    if let Some(token) = json.as_ref().and_then(|v| v.pointer("/data/webapi_token")).and_then(Value::as_str) {
+        return Outcome::Token(token.to_string());
+    }
+    // No token: say what came instead, by shape only, so the log never holds account data.
+    let shape = match &json {
+        Some(Value::Object(o)) => format!(
+            "keys {:?}, data keys {:?}",
+            o.keys().collect::<Vec<_>>(),
+            o.get("data").and_then(Value::as_object).map(|d| d.keys().cloned().collect::<Vec<_>>())
+        ),
+        Some(_) => "JSON without an object".into(),
+        None => format!("{} bytes, not JSON", body.len()),
+    };
+    crate::log::warn(&format!("steam: no token in the store's answer ({shape})"));
+    Outcome::SignedOut
 }
 
 fn client() -> reqwest::Client {
@@ -81,13 +119,17 @@ fn steam_window(app: &AppHandle, label: &str, url: &str, visible: bool, tx: mpsc
         .always_on_top(true)
         .visible(visible)
         .on_page_load(move |w, p| {
-            if p.event() != PageLoadEvent::Finished || p.url().host_str() != Some("store.steampowered.com") {
+            if p.event() != PageLoadEvent::Finished {
+                return;
+            }
+            let host = p.url().host_str().unwrap_or_default();
+            if !(host.ends_with("steampowered.com") || host.ends_with("steamcommunity.com")) {
                 return;
             }
             let path = p.url().path();
-            if path.starts_with("/account") {
-                let _ = w.eval(GRAB_TOKEN);
-            } else if path.starts_with("/login") && !visible {
+            let on_store = host == "store.steampowered.com";
+            let _ = w.eval(guarded(if on_store && path.starts_with("/account") { GRAB_TOKEN } else { "" }));
+            if on_store && path.starts_with("/login") && !visible {
                 // A background renewal landed on the sign-in wall: the session is gone.
                 let _ = tx_load.send(Outcome::SignedOut);
             }
@@ -96,11 +138,7 @@ fn steam_window(app: &AppHandle, label: &str, url: &str, visible: bool, tx: mpsc
             if url.host_str() != Some(BRIDGE_HOST) {
                 return true;
             }
-            let body = url.fragment().map(|f| percent_encoding::percent_decode_str(f).decode_utf8_lossy().to_string());
-            let token = body
-                .and_then(|b| serde_json::from_str::<Value>(&b).ok())
-                .and_then(|v| v.pointer("/data/webapi_token").and_then(Value::as_str).map(String::from));
-            let _ = tx_nav.send(token.map(Outcome::Token).unwrap_or(Outcome::SignedOut));
+            let _ = tx_nav.send(bridge_outcome(url.fragment()));
             false
         })
         .build()
@@ -128,6 +166,8 @@ async fn run_window(app: &AppHandle, label: &str, url: &str, visible: bool, limi
     match outcome {
         Ok(Some(Outcome::Token(t))) if parse_token(&t).is_some() => Ok(t),
         Ok(Some(Outcome::Closed)) => Err("Sign-in was closed before it finished".into()),
+        Ok(Some(Outcome::Failed(0))) => Err("Couldn't reach Steam".into()),
+        Ok(Some(Outcome::Failed(status))) => Err(format!("Steam answered with an error: {status}")),
         Ok(_) => Err("Steam session expired: sign in again".into()),
         Err(_) => Err("Steam took too long to answer".into()),
     }
@@ -143,7 +183,9 @@ fn save_token(app: &AppHandle, token: Option<&str>) {
 
 /// Opens Steam's sign-in page above Mantel and returns once the player is signed in.
 pub async fn steam_sign_in(app: &AppHandle) -> Result<(), String> {
-    let token = run_window(app, LOGIN_WINDOW, &format!("{STORE}/login/?redir=account%2F"), true, Duration::from_secs(15 * 60)).await?;
+    let token = run_window(app, LOGIN_WINDOW, &format!("{STORE}/login/?redir=account%2F"), true, Duration::from_secs(15 * 60))
+        .await
+        .inspect_err(|e| crate::log::warn(&format!("steam sign-in: {e}")))?;
     save_token(app, Some(&token));
     crate::log::info("steam: signed in");
     Ok(())
@@ -193,7 +235,7 @@ pub async fn steam_owned(app: &AppHandle) -> Result<Vec<OwnedSteam>, String> {
         .await
         .map_err(|e| format!("Couldn't reach Steam: {e}"))?;
     if !res.status().is_success() {
-        return Err(format!("Steam answered with an error ({})", res.status().as_u16()));
+        return Err(format!("Steam answered with an error: {}", res.status().as_u16()));
     }
     let body: Value = res.json().await.map_err(|e| format!("Unexpected answer from Steam: {e}"))?;
     let games = body.pointer("/response/games").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -863,6 +905,23 @@ mod tests {
         let mut games = Vec::new();
         merge_steam(&mut games, &[owned(1_700_000_000)]);
         assert_eq!(games[0].last_played, Some(1_700_000_000));
+    }
+
+    #[test]
+    fn checks_the_page_before_grabbing_the_token() {
+        let js = guarded(GRAB_TOKEN);
+        assert!(js.starts_with("(()=>{") && js.ends_with("})()"));
+        assert!(js.contains("https://mantel.invalid/steam#!'+s"));
+        assert!(js.find("responseStatus").unwrap() < js.find("ajaxgetasyncconfig").unwrap());
+    }
+
+    #[test]
+    fn tells_a_steam_error_from_a_lost_session() {
+        assert!(matches!(bridge_outcome(Some("!500")), Outcome::Failed(500)));
+        assert!(matches!(bridge_outcome(Some("!0")), Outcome::Failed(0)));
+        assert!(matches!(bridge_outcome(Some("%7B%22data%22%3A%7B%22webapi_token%22%3A%22abc%22%7D%7D")), Outcome::Token(t) if t == "abc"));
+        assert!(matches!(bridge_outcome(Some("%3Chtml%3E")), Outcome::SignedOut));
+        assert!(matches!(bridge_outcome(None), Outcome::SignedOut));
     }
 
     #[test]
