@@ -456,6 +456,8 @@ export const fr: Catalog = {
   "Xbox Live refused the Microsoft sign-in": "Xbox Live a refusé la connexion Microsoft",
   "Couldn't reach Steam": "Impossible de joindre Steam",
   "Steam answered with an error": "Steam a répondu par une erreur",
+  "Steam closed the page": "Steam a fermé la page",
+  "Unexpected answer from Steam": "Réponse inattendue de Steam",
   "Achievements come from Steam and Xbox accounts": "Les succès viennent des comptes Steam et Xbox",
 
   // components/Update.tsx

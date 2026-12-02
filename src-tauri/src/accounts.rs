@@ -3,11 +3,14 @@
 //!
 //! Steam: the player signs in on Steam's own page in a Mantel window (email Steam Guard
 //! works, no API key, no mobile authenticator). The session lives in the WebView's own
-//! cookie jar. When Mantel needs data, a store page asks Steam for the short-lived Web API
-//! token the store itself uses and hands it over by navigating to a bridge URL that Mantel
-//! intercepts. Reading cookies directly is avoided on purpose: on Windows it runs a
-//! nested message loop on the UI thread, which froze the sign-in window.
+//! cookie jar. When Mantel needs data, a hidden store page makes the same service calls the
+//! store's own pages make (`/um/<Service>/<Method>`, protobuf, signed in by its cookies) and
+//! hands each answer over by navigating to a bridge URL that Mantel intercepts. Steam stopped
+//! giving pages a Web API token in late 2026, so there is no token to keep. Reading cookies
+//! directly is avoided on purpose: on Windows it runs a nested message loop on the UI thread,
+//! which froze the sign-in window.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,10 +19,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Mutex, MutexGuard};
 
 use crate::library::steam_cdn_art;
 use crate::model::{now, Achievement, Achievements, Game, Launch};
+use crate::protobuf::{fields, Writer};
 use crate::store::AppState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,20 +39,23 @@ pub struct OwnedSteam {
 
 const STORE: &str = "https://store.steampowered.com";
 const LOGIN_WINDOW: &str = "steam-login";
-const RENEW_WINDOW: &str = "steam-renew";
+const API_WINDOW: &str = "steam-api";
 const BRIDGE_HOST: &str = "mantel.invalid";
-/// Runs on a signed-in store page: fetch the store's own Web API token, pass it to Mantel.
-/// A failed answer is passed on as `!<status>` so it isn't mistaken for a lost session.
-const GRAB_TOKEN: &str = "fetch('/pointssummary/ajaxgetasyncconfig',{credentials:'include'})\
-    .then(r=>r.ok?r.text():'!'+r.status).catch(()=>'!0')\
-    .then(t=>location.replace('https://mantel.invalid/steam#'+encodeURIComponent(t)))";
+/// Runs on a store page once it's loaded: who is signed in, if anyone.
+const WHO: &str = "const u=JSON.parse(document.getElementById('application_config')?.dataset.userinfo||'{}');\
+    location.replace('https://mantel.invalid/steam#'+(u.logged_in&&u.steamid?'ready:'+u.steamid:'out'))";
+/// One hidden store page at a time: they share a window label and Steam's patience.
+static API: Mutex<()> = Mutex::const_new(());
 
 enum Outcome {
-    Token(String),
+    /// A store page is open and signed in as this SteamID.
+    Ready(u64),
     SignedOut,
     Closed,
     /// Steam answered with an HTTP error (0: no answer at all).
     Failed(u16),
+    /// The answer to a service call, by call number.
+    Reply(u32, Result<Vec<u8>, String>),
 }
 
 /// Runs first on every Steam page: a server error (Steam's maintenance, an outage) is reloaded
@@ -62,27 +69,48 @@ fn guarded(then: &str) -> String {
     )
 }
 
-/// What the bridge URL's fragment carries: the token, an HTTP failure, or a signed-out page.
+/// Calls a Steam service from the store page, the way the store does, and passes the answer on
+/// as `ok:<n>:<base64>` or `err:<n>:<status>:<eresult>`. Reads are GETs; a method that wants a
+/// POST says so with a 405 and gets one, with the raw message as its body.
+fn call_js(n: u32, method: &str, input: &[u8]) -> String {
+    let b64 = base64::engine::general_purpose::STANDARD.encode(input);
+    format!(
+        "(()=>{{const u='/um/{method}/',i='{b64}';\
+        const send=m=>m==='GET'?fetch(u+'?input_protobuf_encoded='+encodeURIComponent(i),{{credentials:'include'}})\
+        :fetch(u,{{method:'POST',credentials:'include',headers:{{'content-type':'application/octet-stream'}},body:Uint8Array.from(atob(i),c=>c.charCodeAt(0))}});\
+        send('GET').then(r=>r.status===405?send('POST'):r).then(async r=>{{const e=r.headers.get('x-eresult');\
+        if(!r.ok||(e&&e!=='1')||!(r.headers.get('content-type')||'').includes('octet'))return 'err:{n}:'+r.status+':'+(e||'');\
+        const b=new Uint8Array(await r.arrayBuffer());let s='';for(let k=0;k<b.length;k+=8192)s+=String.fromCharCode.apply(null,b.subarray(k,k+8192));\
+        return 'ok:{n}:'+btoa(s)}}).catch(()=>'err:{n}:0:').then(t=>location.replace('https://{BRIDGE_HOST}/steam#'+t))}})()"
+    )
+}
+
+/// What the bridge URL's fragment carries.
 fn bridge_outcome(fragment: Option<&str>) -> Outcome {
     let body = fragment.map(|f| percent_encoding::percent_decode_str(f).decode_utf8_lossy().to_string()).unwrap_or_default();
     if let Some(status) = body.strip_prefix('!') {
         return Outcome::Failed(status.parse().unwrap_or(0));
     }
-    let json = serde_json::from_str::<Value>(&body).ok();
-    if let Some(token) = json.as_ref().and_then(|v| v.pointer("/data/webapi_token")).and_then(Value::as_str) {
-        return Outcome::Token(token.to_string());
+    if let Some(id) = body.strip_prefix("ready:") {
+        return id.parse().map(Outcome::Ready).unwrap_or(Outcome::SignedOut);
     }
-    // No token: say what came instead, by shape only, so the log never holds account data.
-    let shape = match &json {
-        Some(Value::Object(o)) => format!(
-            "keys {:?}, data keys {:?}",
-            o.keys().collect::<Vec<_>>(),
-            o.get("data").and_then(Value::as_object).map(|d| d.keys().cloned().collect::<Vec<_>>())
-        ),
-        Some(_) => "JSON without an object".into(),
-        None => format!("{} bytes, not JSON", body.len()),
-    };
-    crate::log::warn(&format!("steam: no token in the store's answer ({shape})"));
+    if let Some(rest) = body.strip_prefix("ok:") {
+        let (n, data) = rest.split_once(':').unwrap_or((rest, ""));
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "Unexpected answer from Steam".to_string());
+        return Outcome::Reply(n.parse().unwrap_or(0), bytes);
+    }
+    if let Some(rest) = body.strip_prefix("err:") {
+        let mut parts = rest.split(':');
+        let n = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        let status = parts.next().unwrap_or("0");
+        let eresult = parts.next().filter(|e| !e.is_empty());
+        let error = match (status, eresult) {
+            ("0", _) => "Couldn't reach Steam".to_string(),
+            (_, Some(e)) => format!("Steam answered with an error: EResult {e}"),
+            (s, None) => format!("Steam answered with an error: {s}"),
+        };
+        return Outcome::Reply(n, Err(error));
+    }
     Outcome::SignedOut
 }
 
@@ -94,15 +122,7 @@ fn client() -> reqwest::Client {
         .unwrap_or_default()
 }
 
-/// The Web API token is a JWT: its subject is the SteamID64, plus an expiry.
-fn parse_token(jwt: &str) -> Option<(u64, i64)> {
-    let payload = jwt.split('.').nth(1)?;
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
-    let claims: Value = serde_json::from_slice(&bytes).ok()?;
-    Some((claims.get("sub")?.as_str()?.parse().ok()?, claims.get("exp")?.as_i64()?))
-}
-
-/// A window on the Steam store that reports back through `tx` once it knows the outcome.
+/// A window on the Steam store that reports back through `tx`.
 fn steam_window(app: &AppHandle, label: &str, url: &str, visible: bool, tx: mpsc::UnboundedSender<Outcome>) -> Result<WebviewWindow, String> {
     let url = Url::parse(url).map_err(|e| e.to_string())?;
     let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url));
@@ -128,9 +148,9 @@ fn steam_window(app: &AppHandle, label: &str, url: &str, visible: bool, tx: mpsc
             }
             let path = p.url().path();
             let on_store = host == "store.steampowered.com";
-            let _ = w.eval(guarded(if on_store && path.starts_with("/account") { GRAB_TOKEN } else { "" }));
+            let _ = w.eval(guarded(if on_store && path.starts_with("/account") { WHO } else { "" }));
             if on_store && path.starts_with("/login") && !visible {
-                // A background renewal landed on the sign-in wall: the session is gone.
+                // A hidden page landed on the sign-in wall: the session is gone.
                 let _ = tx_load.send(Outcome::SignedOut);
             }
         })
@@ -152,136 +172,137 @@ fn steam_window(app: &AppHandle, label: &str, url: &str, visible: bool, tx: mpsc
     Ok(w)
 }
 
-async fn run_window(app: &AppHandle, label: &str, url: &str, visible: bool, limit: Duration) -> Result<String, String> {
-    if let Some(w) = app.get_webview_window(label) {
-        let _ = w.set_focus();
-        return Err("Steam sign-in is already open".into());
-    }
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    steam_window(app, label, url, visible, tx)?;
-    let outcome = tokio::time::timeout(limit, rx.recv()).await;
-    if let Some(w) = app.get_webview_window(label) {
-        let _ = w.close();
-    }
-    match outcome {
-        Ok(Some(Outcome::Token(t))) if parse_token(&t).is_some() => Ok(t),
-        Ok(Some(Outcome::Closed)) => Err("Sign-in was closed before it finished".into()),
-        Ok(Some(Outcome::Failed(0))) => Err("Couldn't reach Steam".into()),
-        Ok(Some(Outcome::Failed(status))) => Err(format!("Steam answered with an error: {status}")),
-        Ok(_) => Err("Steam session expired: sign in again".into()),
-        Err(_) => Err("Steam took too long to answer".into()),
+/// Waits for a store page to say who is signed in.
+async fn ready(rx: &mut mpsc::UnboundedReceiver<Outcome>, limit: Duration, closed: &str) -> Result<u64, String> {
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        match tokio::time::timeout_at(deadline, rx.recv()).await {
+            Ok(Some(Outcome::Ready(id))) => return Ok(id),
+            Ok(Some(Outcome::Reply(..))) => continue,
+            Ok(Some(Outcome::Closed) | None) => return Err(closed.into()),
+            Ok(Some(Outcome::Failed(0))) => return Err("Couldn't reach Steam".into()),
+            Ok(Some(Outcome::Failed(status))) => return Err(format!("Steam answered with an error: {status}")),
+            Ok(Some(Outcome::SignedOut)) => return Err("Steam session expired: sign in again".into()),
+            Err(_) => return Err("Steam took too long to answer".into()),
+        }
     }
 }
 
-fn save_token(app: &AppHandle, token: Option<&str>) {
+fn save_account(app: &AppHandle, steam_id: Option<u64>) {
     let state = app.state::<AppState>();
     let mut user = state.user.lock().unwrap();
-    user.accounts.steam_signed_in = token.is_some();
-    user.accounts.steam_token = token.unwrap_or_default().to_string();
+    user.accounts.steam_signed_in = steam_id.is_some();
+    user.accounts.steam_id = steam_id.unwrap_or_default();
+    user.accounts.steam_token.clear();
     state.save_user(&user);
 }
 
 /// Opens Steam's sign-in page above Mantel and returns once the player is signed in.
 pub async fn steam_sign_in(app: &AppHandle) -> Result<(), String> {
-    let token = run_window(app, LOGIN_WINDOW, &format!("{STORE}/login/?redir=account%2F"), true, Duration::from_secs(15 * 60))
-        .await
-        .inspect_err(|e| crate::log::warn(&format!("steam sign-in: {e}")))?;
-    save_token(app, Some(&token));
+    if let Some(w) = app.get_webview_window(LOGIN_WINDOW) {
+        let _ = w.set_focus();
+        return Err("Steam sign-in is already open".into());
+    }
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    steam_window(app, LOGIN_WINDOW, &format!("{STORE}/login/?redir=account%2F"), true, tx)?;
+    let outcome = ready(&mut rx, Duration::from_secs(15 * 60), "Sign-in was closed before it finished").await;
+    if let Some(w) = app.get_webview_window(LOGIN_WINDOW) {
+        let _ = w.close();
+    }
+    let id = outcome.inspect_err(|e| crate::log::warn(&format!("steam sign-in: {e}")))?;
+    save_account(app, Some(id));
     crate::log::info("steam: signed in");
     Ok(())
 }
 
-/// A valid Web API token, renewed through a hidden store page when the old one expired.
-async fn live_token(app: &AppHandle) -> Result<String, String> {
-    let (signed_in, saved) = {
-        let state = app.state::<AppState>();
-        let user = state.user.lock().unwrap();
-        (user.accounts.steam_signed_in, user.accounts.steam_token.clone())
-    };
-    if !signed_in {
-        return Err("Not signed in to Steam".into());
-    }
-    if parse_token(&saved).is_some_and(|(_, exp)| exp > now() + 300) {
-        return Ok(saved);
-    }
-    match run_window(app, RENEW_WINDOW, &format!("{STORE}/account/"), false, Duration::from_secs(30)).await {
-        Ok(token) => {
-            save_token(app, Some(&token));
-            crate::log::info("steam: token renewed");
-            Ok(token)
+/// A hidden store page, signed in, that makes Steam service calls one at a time.
+struct Session<'a> {
+    app: &'a AppHandle,
+    rx: mpsc::UnboundedReceiver<Outcome>,
+    steam_id: u64,
+    calls: u32,
+    _turn: MutexGuard<'a, ()>,
+}
+
+impl<'a> Session<'a> {
+    async fn open(app: &'a AppHandle) -> Result<Self, String> {
+        if !app.state::<AppState>().user.lock().unwrap().accounts.steam_signed_in {
+            return Err("Not signed in to Steam".into());
         }
-        Err(e) => {
-            if e.contains("expired") {
-                save_token(app, None);
+        let turn = API.lock().await;
+        if let Some(w) = app.get_webview_window(API_WINDOW) {
+            let _ = w.close();
+        }
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        steam_window(app, API_WINDOW, &format!("{STORE}/account/"), false, tx)?;
+        match ready(&mut rx, Duration::from_secs(30), "Steam closed the page").await {
+            Ok(steam_id) => Ok(Session { app, rx, steam_id, calls: 0, _turn: turn }),
+            Err(e) => {
+                if let Some(w) = app.get_webview_window(API_WINDOW) {
+                    let _ = w.close();
+                }
+                if e.contains("expired") {
+                    save_account(app, None);
+                }
+                Err(e)
             }
-            Err(e)
+        }
+    }
+
+    async fn call(&mut self, method: &str, input: Writer) -> Result<Vec<u8>, String> {
+        let w = self.app.get_webview_window(API_WINDOW).ok_or("Steam closed the page")?;
+        self.calls += 1;
+        let n = self.calls;
+        w.eval(call_js(n, method, &input.bytes())).map_err(|e| e.to_string())?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            match tokio::time::timeout_at(deadline, self.rx.recv()).await {
+                Ok(Some(Outcome::Reply(m, answer))) if m == n => return answer,
+                Ok(Some(Outcome::Closed) | None) => return Err("Steam closed the page".into()),
+                Ok(Some(_)) => continue,
+                Err(_) => return Err("Steam took too long to answer".into()),
+            }
         }
     }
 }
 
-/// Every game on the signed-in account, with lifetime playtime across all devices.
-pub async fn steam_owned(app: &AppHandle) -> Result<Vec<OwnedSteam>, String> {
-    let token = live_token(app).await?;
-    let (steam_id, _) = parse_token(&token).ok_or("Unreadable Steam token")?;
-    let res = client()
-        .get("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/")
-        .query(&[
-            ("access_token", token.as_str()),
-            ("steamid", &steam_id.to_string()),
-            ("include_appinfo", "1"),
-            ("include_played_free_games", "1"),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("Couldn't reach Steam: {e}"))?;
-    if !res.status().is_success() {
-        return Err(format!("Steam answered with an error: {}", res.status().as_u16()));
+impl Drop for Session<'_> {
+    fn drop(&mut self) {
+        if let Some(w) = self.app.get_webview_window(API_WINDOW) {
+            let _ = w.close();
+        }
     }
-    let body: Value = res.json().await.map_err(|e| format!("Unexpected answer from Steam: {e}"))?;
-    let games = body.pointer("/response/games").and_then(Value::as_array).cloned().unwrap_or_default();
-    Ok(games
-        .iter()
-        .filter_map(|g| {
-            Some(OwnedSteam {
-                appid: g.get("appid")?.as_u64()? as u32,
-                name: g.get("name")?.as_str()?.to_string(),
-                minutes: g.get("playtime_forever").and_then(Value::as_u64).unwrap_or(0),
-                last_played: g.get("rtime_last_played").and_then(Value::as_i64).unwrap_or(0),
-                achievements: None,
-            })
-        })
-        .collect())
+}
+
+/// Every game on the signed-in account, with lifetime playtime across all devices, and
+/// achievement progress for the games the player has started when asked for.
+pub async fn steam_library(app: &AppHandle, with_achievements: bool) -> Result<Vec<OwnedSteam>, String> {
+    let mut s = Session::open(app).await?;
+    let request = Writer::default().uint(1, s.steam_id).bool(2, true).bool(3, true);
+    let mut owned = decode_owned(&s.call("Player/GetOwnedGames", request).await?);
+    if with_achievements {
+        if let Err(e) = steam_achievements(&mut s, &mut owned).await {
+            crate::log::warn(&format!("steam achievements: {e}"));
+        }
+    }
+    Ok(owned)
 }
 
 /// Fills in achievement progress for the games the player has started. Games without
 /// achievements come back with a total of 0 and stay empty.
-pub async fn steam_achievements(app: &AppHandle, owned: &mut [OwnedSteam]) -> Result<(), String> {
-    let token = live_token(app).await?;
-    let (steam_id, _) = parse_token(&token).ok_or("Unreadable Steam token")?;
+async fn steam_achievements(s: &mut Session<'_>, owned: &mut [OwnedSteam]) -> Result<(), String> {
     let ids: Vec<u32> = owned.iter().filter(|o| o.minutes > 0).map(|o| o.appid).collect();
-    let http = client();
-    let batches = ids.chunks(100).map(|chunk| {
-        let mut form = vec![("access_token".to_string(), token.clone()), ("steamid".into(), steam_id.to_string())];
-        form.extend(chunk.iter().enumerate().map(|(i, id)| (format!("appids[{i}]"), id.to_string())));
-        // POST only: a GET gets 405 with this token.
-        let req = http.post("https://api.steampowered.com/IPlayerService/GetAchievementsProgress/v1/").form(&form);
-        async move {
-            let v: Value = req.send().await.and_then(reqwest::Response::error_for_status).map_err(|e| e.to_string())?.json().await.map_err(|e| e.to_string())?;
-            Ok::<_, String>(v.pointer("/response/achievement_progress").and_then(Value::as_array).cloned().unwrap_or_default())
-        }
-    });
-    let mut progress = std::collections::HashMap::new();
+    let mut progress = HashMap::new();
     let mut failed = None;
-    for batch in futures::future::join_all(batches).await {
-        match batch {
-            Ok(list) => progress.extend(list.iter().filter_map(|p| Some((p.get("appid")?.as_u64()? as u32, steam_progress(p)?)))),
+    for chunk in ids.chunks(100) {
+        let request = chunk.iter().fold(Writer::default().uint(1, s.steam_id), |w, id| w.uint(3, u64::from(*id)));
+        match s.call("Player/GetAchievementsProgress", request).await {
+            Ok(answer) => progress.extend(decode_progress(&answer)),
             Err(e) => failed = Some(e),
         }
     }
-    if progress.is_empty() {
-        if let Some(e) = failed {
-            return Err(format!("Steam achievements: {e}"));
-        }
+    if let (true, Some(e)) = (progress.is_empty(), failed) {
+        return Err(e);
     }
     for o in owned.iter_mut() {
         o.achievements = progress.get(&o.appid).cloned();
@@ -289,66 +310,135 @@ pub async fn steam_achievements(app: &AppHandle, owned: &mut [OwnedSteam]) -> Re
     Ok(())
 }
 
-/// Every achievement of a Steam game with the player's progress, unlocked ones first. The
-/// store token can't read the player's achievements directly, but it can read the game's full
-/// list and the player's top achievements, which with a high enough limit are all of them.
+/// Every achievement of a Steam game with the player's progress, unlocked ones first: the
+/// game's list, and the player's state for each one, matched by their internal key.
 pub async fn steam_achievement_list(app: &AppHandle, appid: u32) -> Result<Vec<Achievement>, String> {
-    let token = live_token(app).await?;
-    let (steam_id, _) = parse_token(&token).ok_or("Unreadable Steam token")?;
-    let http = client();
-    let get = |url: &str, query: Vec<(&str, String)>| {
-        let req = http.get(url).query(&[("access_token", token.as_str()), ("language", "english")]).query(&query);
-        async move {
-            req.send()
-                .await
-                .and_then(reqwest::Response::error_for_status)
-                .map_err(|e| format!("Couldn't get achievements from Steam: {e}"))?
-                .json::<Value>()
-                .await
-                .map_err(|e| format!("Unexpected answer from Steam: {e}"))
-        }
-    };
-    let (schema, mine) = futures::join!(
-        get("https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/", vec![("appid", appid.to_string())]),
-        get(
-            "https://api.steampowered.com/IPlayerService/GetTopAchievementsForGames/v1/",
-            vec![("steamid", steam_id.to_string()), ("max_achievements", "1000".into()), ("appids[0]", appid.to_string())],
-        ),
-    );
-    let (schema, mine) = (schema?, mine?);
-    let unlocked: Vec<&str> = mine
-        .pointer("/response/games/0/achievements")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|x| x.get("icon")?.as_str()).collect())
-        .unwrap_or_default();
-    let mut list: Vec<Achievement> = schema
-        .pointer("/response/achievements")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|x| steam_achievement(appid, x, &unlocked)).collect())
-        .unwrap_or_default();
+    let mut s = Session::open(app).await?;
+    let schema = s.call("Player/GetGameAchievements", Writer::default().uint(1, u64::from(appid)).string(2, "english")).await?;
+    let mine = Writer::default().uint(1, s.steam_id).uint(2, u64::from(appid));
+    let unlocked = decode_unlocked(&s.call("Player/GetUserAchievements", mine).await?);
+    let mut list: Vec<Achievement> = decode_schema(&schema).iter().filter_map(|a| steam_achievement(appid, a, &unlocked)).collect();
     list.sort_by_key(|a| !a.unlocked);
     Ok(list)
 }
 
-fn steam_achievement(appid: u32, a: &Value, unlocked: &[&str]) -> Option<Achievement> {
-    let icon = a.get("icon").and_then(Value::as_str).unwrap_or_default();
-    let got = !icon.is_empty() && unlocked.contains(&icon);
-    let image = if got { icon } else { a.get("icon_gray").and_then(Value::as_str).unwrap_or(icon) };
+/// `CPlayer_GetOwnedGames_Response`: games (2) with appid (1), name (2), playtime_forever (4)
+/// and rtime_last_played (11).
+fn decode_owned(buf: &[u8]) -> Vec<OwnedSteam> {
+    fields(buf)
+        .filter(|(f, _)| *f == 2)
+        .filter_map(|(_, game)| {
+            let mut g = OwnedSteam { appid: 0, name: String::new(), minutes: 0, last_played: 0, achievements: None };
+            for (f, v) in fields(game.bytes()) {
+                match f {
+                    1 => g.appid = v.uint() as u32,
+                    2 => g.name = v.string(),
+                    4 => g.minutes = v.uint(),
+                    11 => g.last_played = v.uint() as i64,
+                    _ => {}
+                }
+            }
+            (g.appid != 0 && !g.name.is_empty()).then_some(g)
+        })
+        .collect()
+}
+
+/// `CPlayer_GetAchievementsProgress_Response`: achievement_progress (1) with appid (1),
+/// unlocked (2) and total (3).
+fn decode_progress(buf: &[u8]) -> HashMap<u32, Achievements> {
+    fields(buf)
+        .filter(|(f, _)| *f == 1)
+        .filter_map(|(_, p)| {
+            let (mut appid, mut unlocked, mut total) = (0, 0, 0);
+            for (f, v) in fields(p.bytes()) {
+                match f {
+                    1 => appid = v.uint() as u32,
+                    2 => unlocked = v.uint() as u32,
+                    3 => total = v.uint() as u32,
+                    _ => {}
+                }
+            }
+            Some((appid, steam_progress(unlocked, total)?))
+        })
+        .collect()
+}
+
+/// One achievement of a game's list.
+#[derive(Default)]
+struct SteamAchievement {
+    key: u32,
+    name: String,
+    description: String,
+    icon: String,
+    icon_gray: String,
+    hidden: bool,
+    percent: Option<f32>,
+}
+
+/// `CPlayer_GetGameAchievements_Response`: achievements (1) with localized_name (2),
+/// localized_desc (3), icon (4), icon_gray (5), hidden (6), player_percent_unlocked (7) and
+/// internal_key (8).
+fn decode_schema(buf: &[u8]) -> Vec<SteamAchievement> {
+    fields(buf)
+        .filter(|(f, _)| *f == 1)
+        .map(|(_, a)| {
+            let mut x = SteamAchievement::default();
+            for (f, v) in fields(a.bytes()) {
+                match f {
+                    2 => x.name = v.string(),
+                    3 => x.description = v.string(),
+                    4 => x.icon = v.string(),
+                    5 => x.icon_gray = v.string(),
+                    6 => x.hidden = v.uint() != 0,
+                    7 => x.percent = v.string().parse().ok(),
+                    8 => x.key = v.uint() as u32,
+                    _ => {}
+                }
+            }
+            x
+        })
+        .collect()
+}
+
+/// `CPlayer_GetUserAchievements_Response`: achievements (1) with internal_key (1), unlocked (2)
+/// and unlock_time (3): the unlocked ones by key, with when, when Steam knows.
+fn decode_unlocked(buf: &[u8]) -> HashMap<u32, Option<i64>> {
+    fields(buf)
+        .filter(|(f, _)| *f == 1)
+        .filter_map(|(_, a)| {
+            let (mut key, mut unlocked, mut at) = (0, false, 0);
+            for (f, v) in fields(a.bytes()) {
+                match f {
+                    1 => key = v.uint() as u32,
+                    2 => unlocked = v.uint() != 0,
+                    3 => at = v.uint() as i64,
+                    _ => {}
+                }
+            }
+            unlocked.then_some((key, (at > 0).then_some(at)))
+        })
+        .collect()
+}
+
+fn steam_achievement(appid: u32, a: &SteamAchievement, unlocked: &HashMap<u32, Option<i64>>) -> Option<Achievement> {
+    if a.name.is_empty() {
+        return None;
+    }
+    let got = unlocked.contains_key(&a.key);
+    let image = if got || a.icon_gray.is_empty() { &a.icon } else { &a.icon_gray };
     Some(Achievement {
-        name: a.get("localized_name")?.as_str()?.to_string(),
-        description: a.get("localized_desc").and_then(Value::as_str).unwrap_or_default().to_string(),
+        name: a.name.clone(),
+        description: a.description.clone(),
         icon: (!image.is_empty()).then(|| format!("https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/{appid}/{image}")),
         unlocked: got,
-        unlocked_at: None,
-        rarity: a.get("player_percent_unlocked").and_then(Value::as_str).and_then(|p| p.parse().ok()),
+        unlocked_at: unlocked.get(&a.key).copied().flatten(),
+        rarity: a.percent,
         gamerscore: None,
-        secret: !got && a.get("hidden").and_then(Value::as_bool).unwrap_or(false),
+        secret: !got && a.hidden,
     })
 }
 
-fn steam_progress(p: &Value) -> Option<Achievements> {
-    let total = p.get("total")?.as_u64()? as u32;
-    let unlocked = p.get("unlocked").and_then(Value::as_u64).unwrap_or(0) as u32;
+fn steam_progress(unlocked: u32, total: u32) -> Option<Achievements> {
     (total > 0).then(|| Achievements {
         unlocked,
         total,
@@ -360,9 +450,10 @@ fn steam_progress(p: &Value) -> Option<Achievements> {
 
 /// Forgets the account here and empties the WebView's cookie jar.
 pub async fn steam_sign_out(app: &AppHandle) {
-    save_token(app, None);
+    save_account(app, None);
+    let _turn = API.lock().await;
     let (tx, _rx) = mpsc::unbounded_channel();
-    if let Ok(w) = steam_window(app, RENEW_WINDOW, "about:blank", false, tx) {
+    if let Ok(w) = steam_window(app, API_WINDOW, "about:blank", false, tx) {
         let _ = tauri::async_runtime::spawn_blocking(move || {
             let _ = w.clear_all_browsing_data();
             let _ = w.close();
@@ -908,20 +999,63 @@ mod tests {
     }
 
     #[test]
-    fn checks_the_page_before_grabbing_the_token() {
-        let js = guarded(GRAB_TOKEN);
+    fn checks_the_page_before_asking_who_is_signed_in() {
+        let js = guarded(WHO);
         assert!(js.starts_with("(()=>{") && js.ends_with("})()"));
         assert!(js.contains("https://mantel.invalid/steam#!'+s"));
-        assert!(js.find("responseStatus").unwrap() < js.find("ajaxgetasyncconfig").unwrap());
+        assert!(js.find("responseStatus").unwrap() < js.find("userinfo").unwrap());
     }
 
     #[test]
-    fn tells_a_steam_error_from_a_lost_session() {
+    fn reads_the_bridge() {
         assert!(matches!(bridge_outcome(Some("!500")), Outcome::Failed(500)));
         assert!(matches!(bridge_outcome(Some("!0")), Outcome::Failed(0)));
-        assert!(matches!(bridge_outcome(Some("%7B%22data%22%3A%7B%22webapi_token%22%3A%22abc%22%7D%7D")), Outcome::Token(t) if t == "abc"));
-        assert!(matches!(bridge_outcome(Some("%3Chtml%3E")), Outcome::SignedOut));
+        assert!(matches!(bridge_outcome(Some("ready:76561198000000000")), Outcome::Ready(76561198000000000)));
+        assert!(matches!(bridge_outcome(Some("out")), Outcome::SignedOut));
         assert!(matches!(bridge_outcome(None), Outcome::SignedOut));
+        assert!(matches!(bridge_outcome(Some("ok:3:CAE%3D")), Outcome::Reply(3, Ok(b)) if b == [8, 1]));
+        assert!(matches!(bridge_outcome(Some("err:4:0:")), Outcome::Reply(4, Err(e)) if e == "Couldn't reach Steam"));
+        assert!(matches!(bridge_outcome(Some("err:5:200:15")), Outcome::Reply(5, Err(e)) if e.ends_with("EResult 15")));
+        assert!(matches!(bridge_outcome(Some("err:6:502:")), Outcome::Reply(6, Err(e)) if e.ends_with(": 502")));
+    }
+
+    #[test]
+    fn reads_owned_games() {
+        let game = |id: u64, name: &str, minutes: u64, last: u64| Writer::default().uint(1, id).string(2, name).uint(3, 1).uint(4, minutes).uint(11, last).bytes();
+        let mut msg = Writer::default().uint(1, 2).bytes();
+        for g in [game(400, "Portal", 22, 1_700_000_000), game(0, "", 0, 0), game(620, "Portal 2", 0, 0)] {
+            msg.extend([2 << 3 | 2, g.len() as u8]);
+            msg.extend(g);
+        }
+        let owned = decode_owned(&msg);
+        assert_eq!(owned.len(), 2);
+        assert_eq!((owned[0].appid, owned[0].name.as_str(), owned[0].minutes, owned[0].last_played), (400, "Portal", 22, 1_700_000_000));
+        assert_eq!(owned[1].appid, 620);
+    }
+
+    #[test]
+    fn reads_progress_and_unlocked_achievements() {
+        let p = Writer::default().uint(1, 730).uint(2, 1).uint(3, 3).bytes();
+        let none = Writer::default().uint(1, 1).uint(3, 0).bytes();
+        let mut msg = Vec::new();
+        for x in [p, none] {
+            msg.extend([1 << 3 | 2, x.len() as u8]);
+            msg.extend(x);
+        }
+        let progress = decode_progress(&msg);
+        assert_eq!(progress.get(&730).map(|a| (a.unlocked, a.total, a.percent)), Some((1, 3, 33)));
+        assert!(!progress.contains_key(&1));
+
+        let mut timed = Writer::default().uint(1, 5).bool(2, true).bytes();
+        timed.extend([3 << 3 | 5]);
+        timed.extend(86400u32.to_le_bytes());
+        let mut msg = Vec::new();
+        for a in [Writer::default().uint(1, 3).bool(2, true).bytes(), Writer::default().uint(1, 4).bool(2, false).bytes(), timed] {
+            msg.extend([1 << 3 | 2, a.len() as u8]);
+            msg.extend(a);
+        }
+        let unlocked = decode_unlocked(&msg);
+        assert_eq!(unlocked, HashMap::from([(3, None), (5, Some(86400))]));
     }
 
     #[test]
@@ -942,9 +1076,9 @@ mod tests {
 
     #[test]
     fn reads_steam_progress() {
-        let p = steam_progress(&serde_json::json!({"appid": 730, "unlocked": 1, "total": 3, "percentage": 33.3}));
+        let p = steam_progress(1, 3);
         assert_eq!(p.map(|a| (a.unlocked, a.total, a.percent)), Some((1, 3, 33)));
-        assert_eq!(steam_progress(&serde_json::json!({"appid": 1, "unlocked": 0, "total": 0})), None);
+        assert_eq!(steam_progress(0, 0), None);
     }
 
     #[test]
@@ -965,16 +1099,10 @@ mod tests {
         .unwrap();
         assert_eq!((locked.unlocked, locked.unlocked_at, locked.secret, locked.description.as_str()), (false, None, true, "Keep going"));
 
-        let s = serde_json::json!({"localized_name": "Timber!!", "localized_desc": "Chop", "icon": "a.jpg", "icon_gray": "b.jpg", "hidden": false, "player_percent_unlocked": "87.0"});
-        let got = steam_achievement(105600, &s, &["a.jpg"]).unwrap();
-        assert!(got.unlocked && got.icon.unwrap().ends_with("/105600/a.jpg"));
-        let not = steam_achievement(105600, &s, &[]).unwrap();
+        let s = SteamAchievement { key: 9, name: "Timber!!".into(), description: "Chop".into(), icon: "a.jpg".into(), icon_gray: "b.jpg".into(), hidden: false, percent: Some(87.0) };
+        let got = steam_achievement(105600, &s, &HashMap::from([(9, Some(86400))])).unwrap();
+        assert!(got.unlocked && got.unlocked_at == Some(86400) && got.icon.unwrap().ends_with("/105600/a.jpg"));
+        let not = steam_achievement(105600, &s, &HashMap::new()).unwrap();
         assert!(!not.unlocked && not.icon.unwrap().ends_with("/b.jpg") && not.rarity == Some(87.0));
-    }
-
-    #[test]
-    fn reads_web_api_token() {
-        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"sub":"76561198000000000","exp":2000000000}"#);
-        assert_eq!(parse_token(&format!("h.{claims}.s")), Some((76561198000000000, 2000000000)));
     }
 }
