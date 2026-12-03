@@ -89,7 +89,7 @@ Mantel has no servers and sends no telemetry. It talks only to the services you 
 
 - **Steam.** You sign in on Steam's own page inside Mantel; Mantel never sees your
   password, and email Steam Guard codes work. Mantel then reads your owned games and achievements
-  with the same short-lived token the Steam store page uses.
+  through a hidden Steam store page, the way the store's own pages do, and keeps no token.
 - **Xbox.** You sign in on Microsoft's own page and allow Mantel to read your Xbox profile.
   Mantel reads your play history, minutes played and achievements from Xbox Live.
 - **Store catalogs.** Microsoft's public Game Pass and Store catalogs and Steam's store, for

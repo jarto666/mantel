@@ -455,6 +455,9 @@ export const es: Catalog = {
   "Xbox Live has no achievements for this game": "Xbox Live no tiene logros para este juego",
   "Xbox Live refused the Microsoft sign-in": "Xbox Live ha rechazado el inicio de sesión de Microsoft",
   "Couldn't reach Steam": "No se ha podido conectar con Steam",
+  "Steam answered with an error": "Steam ha respondido con un error",
+  "Steam closed the page": "Steam ha cerrado la página",
+  "Unexpected answer from Steam": "Respuesta inesperada de Steam",
   "Achievements come from Steam and Xbox accounts": "Los logros proceden de las cuentas de Steam y Xbox",
 
   // components/Update.tsx

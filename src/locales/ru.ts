@@ -490,6 +490,9 @@ export const ru: Catalog = {
   "Xbox Live has no achievements for this game": "В Xbox Live нет достижений для этой игры",
   "Xbox Live refused the Microsoft sign-in": "Xbox Live отклонил вход в Microsoft",
   "Couldn't reach Steam": "Не удалось связаться со Steam",
+  "Steam answered with an error": "Steam ответил ошибкой",
+  "Steam closed the page": "Steam закрыл страницу",
+  "Unexpected answer from Steam": "Неожиданный ответ Steam",
   "Achievements come from Steam and Xbox accounts": "Достижения берутся из аккаунтов Steam и Xbox",
 
   // components/Update.tsx

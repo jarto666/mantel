@@ -106,7 +106,9 @@ impl CustomGame {
 pub struct Accounts {
     /// Signed in to Steam in Mantel's WebView; the session itself lives in its cookie jar.
     pub steam_signed_in: bool,
-    /// Short-lived Steam Web API token, renewed as it expires.
+    /// The signed-in SteamID64, as the store page reports it.
+    pub steam_id: u64,
+    /// Steam Web API token from before Steam stopped handing them to pages; cleared on save.
     #[serde(with = "secret")]
     pub steam_token: String,
     /// Microsoft refresh token for Xbox Live; rotated on every use.
