@@ -197,6 +197,16 @@ fn save_account(app: &AppHandle, steam_id: Option<u64>) {
     state.save_user(&user);
 }
 
+/// Puts Mantel back in front, then closes a sign-in window. Closed on its own, the window hands
+/// the focus to whatever Windows picks, and a Mantel without focus can stop drawing: the screen
+/// then stays on "finish signing in" after the sign-in is done.
+fn close_sign_in(app: &AppHandle, label: &str) {
+    crate::launcher::to_front(app);
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.close();
+    }
+}
+
 /// Opens Steam's sign-in page above Mantel and returns once the player is signed in.
 pub async fn steam_sign_in(app: &AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(LOGIN_WINDOW) {
@@ -206,9 +216,7 @@ pub async fn steam_sign_in(app: &AppHandle) -> Result<(), String> {
     let (tx, mut rx) = mpsc::unbounded_channel();
     steam_window(app, LOGIN_WINDOW, &format!("{STORE}/login/?redir=account%2F"), true, tx)?;
     let outcome = ready(&mut rx, Duration::from_secs(15 * 60), "Sign-in was closed before it finished").await;
-    if let Some(w) = app.get_webview_window(LOGIN_WINDOW) {
-        let _ = w.close();
-    }
+    close_sign_in(app, LOGIN_WINDOW);
     let id = outcome.inspect_err(|e| crate::log::warn(&format!("steam sign-in: {e}")))?;
     save_account(app, Some(id));
     crate::log::info("steam: signed in");
@@ -578,9 +586,7 @@ pub async fn xbox_sign_in(app: &AppHandle) -> Result<String, String> {
     });
 
     let outcome = tokio::time::timeout(Duration::from_secs(15 * 60), rx.recv()).await;
-    if let Some(w) = app.get_webview_window(XBOX_WINDOW) {
-        let _ = w.close();
-    }
+    close_sign_in(app, XBOX_WINDOW);
     let code = match outcome {
         Ok(Some(r)) => r?,
         _ => return Err("Microsoft sign-in timed out".into()),
