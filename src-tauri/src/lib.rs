@@ -15,6 +15,7 @@ mod migrate;
 mod model;
 mod pick;
 mod protobuf;
+mod screen;
 mod store;
 mod system;
 mod uninstall;
@@ -1161,6 +1162,9 @@ pub fn run() {
             dirs.push(state.icons_dir());
             let customs: Vec<_> = state.user.lock().unwrap().custom.iter().filter_map(|c| std::path::Path::new(&c.path).parent().map(|p| p.to_path_buf())).collect();
             app.manage(state);
+            if let Some(window) = app.get_webview_window("main") {
+                screen::follow(&window);
+            }
             allow_assets(app.handle(), &dirs);
             allow_assets(app.handle(), &customs);
             launcher::spawn_tracker(app.handle().clone());
