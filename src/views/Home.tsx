@@ -138,6 +138,15 @@ export function Home({ active }: { active: boolean }) {
   const running = useStore((s) => s.running);
   const justInstalled = useStore((s) => s.justInstalled);
   const catalog = useStore((s) => s.catalog);
+  const settings = useStore((s) => s.settings);
+
+  // Apply home shelf card size and radius from settings
+  useEffect(() => {
+    if (settings) {
+      document.documentElement.style.setProperty("--home-card-width", `${(settings.homeCardSize ?? 1.0) * 10.2}rem`);
+      document.documentElement.style.setProperty("--home-card-radius", `${settings.homeCardRadius ?? 0.95}rem`);
+    }
+  }, [settings]);
   // Just the ids: the progress itself ticks every moment, and only the tile and the hero show it.
   const installing = useStore((s) => Object.keys(s.installs).join());
   // Games on their way open the shelf, as tiles that fill up. Once a scan finds one in the

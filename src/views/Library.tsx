@@ -33,8 +33,17 @@ export function Library({ active }: { active: boolean }) {
   const games = useStore((s) => s.games);
   const running = useStore((s) => s.running);
   const sources = useStore((s) => s.settings?.sources);
+  const settings = useStore((s) => s.settings);
   const steamIn = useStore((s) => !!s.accounts?.steam.connected);
   const xboxIn = useStore((s) => !!s.accounts?.xboxGamertag);
+
+  // Apply library card size and radius from settings
+  useEffect(() => {
+    if (settings) {
+      document.documentElement.style.setProperty("--library-card-width", `${(settings.libraryCardSize ?? 1.0) * 13}rem`);
+      document.documentElement.style.setProperty("--library-card-radius", `${settings.libraryCardRadius ?? 0.95}rem`);
+    }
+  }, [settings]);
   const visible = useMemo(() => games.filter((g) => !g.hidden && isGame(g)), [games]);
   const installed = useMemo(() => visible.filter((g) => g.installed), [visible]);
 
@@ -44,6 +53,7 @@ export function Library({ active }: { active: boolean }) {
     const signedOut: Account[] = [...(sources?.steam && !steamIn ? (["steam"] as const) : []), ...(sources?.xbox && !xboxIn ? (["xbox"] as const) : [])];
     const stores = new Set<Source>([...visible.map((g) => g.source), ...signedOut]);
     const list: Filter[] = [
+      { id: "all", label: "All games", games: visible.sort(name), signIn: [] },
       { id: "installed", label: "Installed games", games: installed, signIn: [] },
       { id: "fav", label: "Favorites", games: installed.filter((x) => x.favorite), signIn: [] },
       { id: "recent", label: "Recent", games: installed.filter((x) => x.lastPlayed).sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0)), signIn: [] },

@@ -60,6 +60,10 @@
   --pad-x: 6.5rem;
   --glow: color-mix(in oklab, var(--accent) 75%, transparent);
   --focus: 0 0 0 0.18rem #fff;
+  --library-card-width: 13rem;
+  --library-card-radius: 0.95rem;
+  --home-card-width: 10.2rem;
+  --home-card-radius: 0.95rem;
   color-scheme: dark;
 }
 
@@ -341,7 +345,7 @@ img { display: block; }
 .cover-frame {
   position: relative;
   aspect-ratio: 2 / 3;
-  border-radius: 0.95rem;
+  border-radius: var(--library-card-radius, 0.95rem);
   overflow: hidden;
   background: #12141b;
   box-shadow: 0 1.2rem 2.4rem -1.2rem rgba(0, 0, 0, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
@@ -551,7 +555,7 @@ img { display: block; }
 
 /* The shelf follows a finger itself: the browser mustn't take the drag for a pan. */
 .shelf { position: absolute; left: var(--pad-x); right: 0; bottom: 6.8rem; height: 21rem; touch-action: none; }
-.shelf-slot { position: absolute; left: 0; bottom: 0; width: 10.2rem; transform-origin: 0% 100%; will-change: transform; }
+.shelf-slot { position: absolute; left: 0; bottom: 0; width: var(--home-card-width, 10.2rem); transform-origin: 0% 100%; will-change: transform; }
 .shelf-glow {
   position: absolute;
   left: 0;
@@ -568,6 +572,8 @@ img { display: block; }
 
 .library-card .cover-frame { background: rgba(255, 255, 255, 0.07); box-shadow: inset 0 0 0 1px var(--stroke); }
 .library-card.is-focused .cover-frame { box-shadow: var(--focus), 0 1.8rem 3rem -1.2rem rgba(0, 0, 0, 0.7); }
+
+.shelf .cover-frame { border-radius: var(--home-card-radius, 0.95rem); }
 .library-card-inner { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; color: var(--ink-2); }
 .library-card-inner svg { width: 2.6rem; height: 2.6rem; fill: currentColor; margin-bottom: 0.6rem; }
 .library-card-count { font-size: 2.4rem; font-weight: 380; color: var(--ink); line-height: 1; letter-spacing: -0.03em; }
@@ -592,8 +598,12 @@ img { display: block; }
 .filter { flex: none; display: inline-flex; align-items: baseline; gap: 0.6rem; font-size: 1.6rem; font-weight: 560; letter-spacing: -0.015em; color: rgba(255, 255, 255, 0.62); }
 .filter .source-icon { width: 1.3rem; height: 1.3rem; align-self: center; }
 .filter.is-prev { color: rgba(255, 255, 255, 0.5); }
-.filter.is-active { font-size: 4.2rem; font-weight: 640; letter-spacing: -0.04em; color: #fff; }
-.filter.is-active .source-icon { width: 3rem; height: 3rem; }
+.filter.is-active { font-size: 2.3rem; font-weight: 640; letter-spacing: -0.04em; color: #fff; }
+.filter.is-active .source-icon { width: 2.5rem; height: 2.8rem; }
+
+/* Override global focus-visible for filter buttons: active filter uses tab-line for indication */
+.filter:focus-visible { box-shadow: none; }
+.filter.is-active:focus-visible { box-shadow: none; }
 .filter-count { font-size: 1.3rem; font-weight: 500; letter-spacing: 0; color: var(--accent); transition: color 1s; }
 .library-focus { position: absolute; left: var(--pad-x); bottom: 2.1rem; max-width: 60rem; display: flex; align-items: baseline; gap: 1.2rem; pointer-events: none; }
 .library-focus-name { font-size: 1.6rem; font-weight: 600; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -610,7 +620,7 @@ img { display: block; }
   mask-image: linear-gradient(180deg, transparent 0, #000 1.4rem, #000 calc(100% - 8rem), transparent calc(100% - 4.5rem));
 }
 .grid-scroll::-webkit-scrollbar { display: none; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 2.2rem 1.5rem; padding-bottom: 12rem; animation: fadeIn 0.4s ease both; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--library-card-width, 13rem), 1fr)); gap: 2.2rem 1.5rem; padding-bottom: 12rem; animation: fadeIn 0.4s ease both; }
 
 /* ---------- Apps tab ---------------------------------------------------- */
 
@@ -691,7 +701,8 @@ img { display: block; }
 .grid .cover-frame::after, .gp-rail .cover-frame::after { content: ""; position: absolute; inset: 0; background: rgba(5, 6, 10, 0.12); transition: opacity 0.35s ease; pointer-events: none; }
 .grid .cover.is-focused .cover-frame::after, .gp-rail .cover.is-focused .cover-frame::after { opacity: 0; }
 .gp-shelves.is-covered { display: none; }
-.gamepass .grid { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+.gamepass .grid { grid-template-columns: repeat(auto-fill, minmax(var(--library-card-width, 15rem), 1fr)); }
+.gamepass .grid .cover-frame { border-radius: var(--library-card-radius, 0.95rem); }
 .grid-empty { position: absolute; top: 20rem; left: var(--pad-x); right: 4.5rem; text-align: center; font-size: 1.25rem; color: var(--ink-3); }
 
 /* ---------- Store tabs ---------------------------------------------------- */
@@ -710,7 +721,8 @@ img { display: block; }
 .gp-shelf-count { font-size: 0.95rem; font-weight: 500; color: var(--ink-3); }
 /* Room on every side for the focused cover's lift, ring and shadow: the rail clips. */
 .gp-rail { display: flex; gap: 1.4rem; overflow-x: auto; overflow-y: hidden; margin: 0 -3.2rem; padding: 1.6rem 3.2rem 4rem; scrollbar-width: none; }
-.gp-rail .cover { flex: none; width: 12rem; transition: transform 0.5s var(--bounce); }
+.gp-rail .cover { flex: none; width: var(--library-card-width, 12rem); transition: transform 0.5s var(--bounce); }
+.gp-rail .cover-frame { border-radius: var(--library-card-radius, 0.95rem); }
 .gp-rail .cover.is-focused { transform: scale(1.09); z-index: 2; }
 
 /* ---------- Details page ------------------------------------------------- */
@@ -822,6 +834,15 @@ img { display: block; }
 .switch.on { background: #fff; }
 .switch.on span { background: #07080c; }
 .switch.on span { transform: translateX(1.5rem); }
+
+.setting-slider { flex: 1; display: flex; align-items: center; gap: 1rem; min-width: 0; }
+.setting-slider input[type="range"] { flex: 1; height: 0.6rem; -webkit-appearance: none; appearance: none; background: rgba(255, 255, 255, 0.18); border-radius: 99px; outline: none; cursor: pointer; }
+.setting-slider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 1.56rem; height: 1.56rem; border-radius: 50%; background: #fff; box-shadow: 0 0.2rem 0.5rem rgba(0, 0, 0, 0.3); transition: transform 0.45s var(--bounce), background 0.35s; }
+.setting-slider input[type="range"]:focus::-webkit-slider-thumb { background: var(--accent); box-shadow: 0 0 0 0.18rem #fff, 0 0.2rem 0.5rem rgba(0, 0, 0, 0.3); }
+.setting-slider input[type="range"]::-moz-range-thumb { width: 1.56rem; height: 1.56rem; border: none; border-radius: 50%; background: #fff; box-shadow: 0 0.2rem 0.5rem rgba(0, 0, 0, 0.3); }
+.setting-slider input[type="range"]:focus::-moz-range-thumb { background: var(--accent); box-shadow: 0 0 0 0.18rem #fff, 0 0.2rem 0.5rem rgba(0, 0, 0, 0.3); }
+.setting-slider .setting-value { font-variant-numeric: tabular-nums; min-width: 3rem; text-align: right; }
+
 .settings-foot { margin: 3rem 1.5rem 0; font-size: 0.95rem; color: var(--ink-3); }
 
 .prompt-text { font-size: 1.25rem; line-height: 1.5; color: var(--ink-2); }
