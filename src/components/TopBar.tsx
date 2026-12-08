@@ -2,7 +2,7 @@ import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { t } from "../i18n";
-import { gameById, gamesRunning, useStore, type View } from "../store";
+import { gameById, gamesRunning, rescan, useStore, type View } from "../store";
 import type { Power } from "../types";
 import { Glyph } from "./Glyph";
 
@@ -21,10 +21,15 @@ function hasTab(s: ReturnType<typeof useStore.getState>, view: View) {
   return true;
 }
 
+/** Check if a tab is hidden by user settings. */
+function isTabHidden(s: ReturnType<typeof useStore.getState>, view: View) {
+  return s.settings?.hiddenTabs?.includes(view) ?? false;
+}
+
 /** Views LB/RB step through. */
 export const tabOrder = (): View[] => {
   const s = useStore.getState();
-  return [...TABS.map(([id]) => id).filter((id) => hasTab(s, id)), "settings"];
+  return [...TABS.map(([id]) => id).filter((id) => hasTab(s, id) && !isTabHidden(s, id)), "settings"];
 };
 
 export function useClock(every = 5000) {
@@ -109,16 +114,17 @@ export function TopBar() {
   const view = useStore((s) => s.view);
   const overlay = useStore((s) => s.overlay);
   const scanning = useStore((s) => s.scanning);
-  const tabs = useStore((s) => TABS.filter(([id]) => hasTab(s, id)).map(([id]) => id).join());
   const now = useClock();
   const power = usePower();
   const go = (v: View) => useStore.setState({ view: v, detailsId: null });
+
+  const visibleTabs = TABS.filter(([id]) => hasTab(useStore.getState(), id) && !isTabHidden(useStore.getState(), id));
 
   return (
     <header className="topbar">
       <nav className="tabs">
         <Glyph b="lb" size={0.85} />
-        {TABS.filter(([id]) => tabs.split(",").includes(id)).map(([id, label]) => (
+        {visibleTabs.map(([id, label]) => (
           <button key={id} className={`tab ${view === id ? "is-active" : ""}`} onClick={() => go(id)}>
             {t(label)}
             {view === id && <motion.span layoutId="tab-line" className="tab-line" transition={{ type: "spring", stiffness: 480, damping: 38 }} />}
@@ -130,6 +136,20 @@ export function TopBar() {
         {scanning && <span className="scanning"><span className="spinner" />{t("Scanning")}</span>}
         <InstallPill />
         <RunningPill />
+        <button
+          className="icon-btn"
+          aria-label={t("Refresh library")}
+          onClick={() => rescan()}
+          disabled={scanning}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <>
+                <path d="M23 4v6h-6" />
+                <path d="M1 20v-6h6" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+              </>
+          </svg>
+        </button>
         <button
           className={`icon-btn ${overlay === "search" ? "is-active" : ""}`}
           aria-label={t("Search")}

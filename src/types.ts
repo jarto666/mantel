@@ -175,6 +175,16 @@ export interface Settings {
   language: string;
   /** Show the Game Pass tab. */
   gamePass: boolean;
+  /** Library card size multiplier (0.5 - 2.0). */
+  libraryCardSize: number;
+  /** Library card corner radius in rem (0.2 - 2.0). */
+  libraryCardRadius: number;
+  /** Home shelf card size multiplier (0.5 - 2.0). */
+  homeCardSize: number;
+  /** Home shelf card corner radius in rem (0.2 - 2.0). */
+  homeCardRadius: number;
+  /** Hidden top navigation tabs. */
+  hiddenTabs: string[];
 }
 
 /** What a bundle is made of: the "main" game, its "launcher", another "game", or an "addon". */

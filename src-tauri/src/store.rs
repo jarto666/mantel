@@ -37,6 +37,16 @@ pub struct Settings {
     pub language: String,
     /// The Game Pass tab: the catalog is public, so it's on until the player hides it.
     pub game_pass: bool,
+    /// Library card size multiplier (0.5 - 2.0).
+    pub library_card_size: f32,
+    /// Library card corner radius in rem (0.2 - 2.0).
+    pub library_card_radius: f32,
+    /// Home shelf card size multiplier (0.5 - 2.0).
+    pub home_card_size: f32,
+    /// Home shelf card corner radius in rem (0.2 - 2.0).
+    pub home_card_radius: f32,
+    /// Hidden top navigation tabs.
+    pub hidden_tabs: Vec<String>,
 }
 
 impl Default for Settings {
@@ -49,6 +59,11 @@ impl Default for Settings {
             trailers: true,
             language: String::new(),
             game_pass: true,
+            library_card_size: 1.0,
+            library_card_radius: 0.95,
+            home_card_size: 1.0,
+            home_card_radius: 0.95,
+            hidden_tabs: Vec::new(),
         }
     }
 }

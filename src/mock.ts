@@ -214,6 +214,11 @@ let settings: Settings = {
   sounds: true,
   minimizeOnLaunch: true,
   trailers: true,
+  libraryCardSize: 1.0,
+  libraryCardRadius: 0.95,
+  homeCardSize: 1.0,
+  homeCardRadius: 0.95,
+  hiddenTabs: [],
 };
 
 // Real Steam trailers (DASH), so the player can be tried in the browser too.
